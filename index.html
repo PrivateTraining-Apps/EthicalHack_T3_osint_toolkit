@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OSINT Toolkit: five tools of reconnaissance</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .no-scrollbar::-webkit-scrollbar{width:7px}
+    .no-scrollbar::-webkit-scrollbar-thumb{background:#334155;border-radius:9px}
+    .no-scrollbar::-webkit-scrollbar-track{background:transparent}
+    @keyframes fade{0%{opacity:0;transform:translateY(4px)}100%{opacity:1;transform:translateY(0)}}
+    .fade{animation:fade .2s ease}
+    @keyframes typ{from{width:0}to{width:100%}}
+    .typ{overflow:hidden;white-space:nowrap;animation:typ .5s steps(40,end)}
+  </style>
+</head>
+<!-- Embed height is set on <body>: change h-[560px] to suit your Canvas frame (500 to 600px works well). -->
+<body class="h-[560px] w-screen overflow-hidden bg-slate-100 p-2 md:p-3 font-sans text-sm text-slate-800 box-border flex flex-col">
+
+  <div class="flex flex-col h-full w-full max-w-5xl mx-auto bg-white rounded-xl shadow-md border border-slate-200 p-3 md:p-4 gap-3">
+
+    <!-- Header -->
+    <div class="shrink-0">
+      <div class="flex items-center justify-between gap-3">
+        <div>
+          <h1 class="text-lg md:text-xl font-bold text-slate-800">OSINT Toolkit</h1>
+          <p class="text-xs md:text-sm text-slate-500">Five passive reconnaissance tools. Pick one, run it against <span class="font-mono text-slate-700">northwind.example</span>, and see what it reveals.</p>
+        </div>
+        <div class="shrink-0 text-right">
+          <div class="text-[11px] uppercase tracking-wide text-slate-400 font-semibold">Explored</div>
+          <div id="seenLabel" class="font-mono text-slate-700 text-sm">0 / 5</div>
+        </div>
+      </div>
+      <div class="mt-1 text-[11px] text-slate-400">All five gather information without touching the target. That is what makes them <span class="font-semibold text-slate-500">passive</span>: the target sees nothing.</div>
+    </div>
+
+    <!-- Tool tabs -->
+    <div id="tabs" class="shrink-0 grid grid-cols-5 gap-1 md:gap-2"></div>
+
+    <!-- Detail panel -->
+    <div id="panel" class="flex-1 min-h-0 overflow-y-auto no-scrollbar pr-1"></div>
+
+  </div>
+
+<script>
+/* ------------------------------------------------------------------ *
+ * Five OSINT (open-source intelligence) tools used in the passive
+ * reconnaissance phase. Each entry: what it is, what it achieves, a
+ * realistic sample of output, and why an attacker (and defender) cares.
+ * Output is illustrative and uses reserved example domains/addresses.
+ * ------------------------------------------------------------------ */
+var TOOLS = [
+  {
+    id:'whois', name:'WHOIS', tag:'Domain records',
+    icon:'🌐',
+    goal:'Reveals who registered a domain, when, and through which registrar, plus name-server and contact details that have not been hidden by privacy protection.',
+    achieves:'Registration and ownership footprint',
+    cmd:'whois northwind.example',
+    out:[
+      'Domain Name: NORTHWIND.EXAMPLE',
+      'Registrar: Example Registrar Pty Ltd',
+      'Creation Date: 2014-03-11',
+      'Registrant Org: Northwind Trading',
+      'Name Server: NS1.CLOUDHOST.EXAMPLE',
+      'Name Server: NS2.CLOUDHOST.EXAMPLE'
+    ],
+    reveals:['Registrar and creation date','Hosting provider (via name servers)','Any un-redacted contact details'],
+    why:'Age and registrar hint at how mature the organisation is. Name servers often expose the hosting provider, which shapes what is in and out of scope.'
+  },
+  {
+    id:'dns', name:'DNS recon', tag:'dig / nslookup',
+    icon:'🧭',
+    goal:'Queries public DNS to enumerate a domain’s records: A and AAAA addresses, mail servers (MX), text records (TXT/SPF), and subdomains.',
+    achieves:'Public network map of the domain',
+    cmd:'dig northwind.example ANY +noall +answer',
+    out:[
+      'northwind.example.    A     203.0.113.10',
+      'northwind.example.    MX 10 mail.northwind.example.',
+      'shop.northwind.example. A   203.0.113.20',
+      'vpn.northwind.example.  A   203.0.113.40',
+      'northwind.example.    TXT   "v=spf1 include:mailcloud.example ~all"'
+    ],
+    reveals:['Live IP addresses','Mail and VPN hostnames','Subdomains and third-party mail services'],
+    why:'Turns one domain name into a list of real hosts to consider. A "vpn" subdomain is a remote-access door worth noting; the SPF record names an external mail provider.'
+  },
+  {
+    id:'shodan', name:'Shodan', tag:'Exposed services',
+    icon:'📡',
+    goal:'Searches a continuously updated index of internet-facing devices, so you can see open ports, running services and banners for an address without ever probing it yourself.',
+    achieves:'Exposed services and versions, seen passively',
+    cmd:'shodan host 203.0.113.10',
+    out:[
+      '203.0.113.10  (northwind.example)',
+      'Ports: 80, 443, 22',
+      '80/tcp   nginx 1.18.0',
+      '443/tcp  TLS cert CN=*.northwind.example',
+      '22/tcp   OpenSSH 8.2 (Ubuntu)'
+    ],
+    reveals:['Open ports and services','Software versions and banners','TLS certificate details'],
+    why:'You learn the exposed attack surface and version numbers without sending a single packet to the target. Old versions point straight at known vulnerabilities to check later.'
+  },
+  {
+    id:'theharvester', name:'theHarvester', tag:'Emails & names',
+    icon:'📥',
+    goal:'Aggregates public sources (search engines, certificate logs, data sets) to collect email addresses, employee names and subdomains associated with a domain.',
+    achieves:'People and email footprint for the domain',
+    cmd:'theHarvester -d northwind.example -b all',
+    out:[
+      '[emails]',
+      'a.chen@northwind.example',
+      'j.rivera@northwind.example',
+      'sales@northwind.example',
+      '[hosts]',
+      'portal.northwind.example'
+    ],
+    reveals:['Staff email addresses','Naming convention (first-initial.surname)','Extra subdomains'],
+    why:'The email pattern lets you guess other addresses, which feeds phishing and password-spray planning. Named staff become social-engineering targets. This is why exposure matters to defenders too.'
+  },
+  {
+    id:'maltego', name:'Maltego', tag:'Link analysis',
+    icon:'🕸️',
+    goal:'Visualises relationships between entities (domains, people, emails, social accounts, infrastructure) as a graph, so scattered facts join into a single picture.',
+    achieves:'A connected map of the target’s footprint',
+    cmd:'Transform: Domain → related entities',
+    out:[
+      'northwind.example',
+      ' ├─ shop.northwind.example  → 203.0.113.20',
+      ' ├─ a.chen@northwind.example → LinkedIn: A. Chen',
+      ' ├─ mail.northwind.example  → mailcloud.example',
+      ' └─ ns1.cloudhost.example   → shared with 4 other domains'
+    ],
+    reveals:['Links between people, domains and hosts','Shared infrastructure','Third-party relationships'],
+    why:'Individually the facts look harmless. Joined into a graph they expose the org’s structure, its suppliers and the humans behind it, which is where the real risk sits.'
+  }
+];
+
+var seen = {};
+var current = TOOLS[0].id;
+var tabsEl = document.getElementById('tabs');
+var panelEl = document.getElementById('panel');
+var seenLabel = document.getElementById('seenLabel');
+
+function renderTabs(){
+  tabsEl.innerHTML = TOOLS.map(function(t){
+    var on = t.id === current;
+    var done = seen[t.id];
+    var cls = on ? 'bg-[#1a659e] text-white border-[#1a659e]' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50';
+    return '<button onclick="selectTool(\''+t.id+'\')" class="border rounded-lg px-1 py-1.5 text-center transition-colors '+cls+'">'+
+      '<div class="text-base leading-none">'+t.icon+'</div>'+
+      '<div class="text-[11px] md:text-xs font-semibold mt-0.5 leading-tight">'+t.name+(done?' <span class="'+(on?'text-emerald-200':'text-emerald-500')+'">✓</span>':'')+'</div>'+
+      '</button>';
+  }).join('');
+}
+
+function renderPanel(){
+  var t = TOOLS.filter(function(x){return x.id===current;})[0];
+  var outLines = t.out.map(function(l){ return '<div class="whitespace-pre">'+escapeHtml(l)+'</div>'; }).join('');
+  var reveals = t.reveals.map(function(r){
+    return '<li class="flex gap-1.5"><span class="text-emerald-500 mt-[1px]">▸</span><span>'+r+'</span></li>';
+  }).join('');
+  panelEl.innerHTML =
+    '<div class="fade grid md:grid-cols-2 gap-3">'+
+      '<div>'+
+        '<div class="flex items-center gap-2">'+
+          '<span class="text-xl">'+t.icon+'</span>'+
+          '<div><div class="font-bold text-slate-800 leading-tight">'+t.name+'</div>'+
+          '<div class="text-[11px] uppercase tracking-wide text-slate-400 font-semibold">'+t.tag+'</div></div>'+
+        '</div>'+
+        '<p class="text-xs md:text-sm text-slate-600 mt-2">'+t.goal+'</p>'+
+        '<div class="mt-2 inline-block text-[11px] font-semibold text-[#1a659e] bg-blue-50 border border-blue-100 rounded-md px-2 py-1">Achieves: '+t.achieves+'</div>'+
+        '<div class="mt-3 text-[11px] uppercase tracking-wide text-slate-400 font-semibold">What it reveals</div>'+
+        '<ul class="mt-1 text-xs text-slate-700 space-y-1">'+reveals+'</ul>'+
+      '</div>'+
+      '<div class="flex flex-col gap-2">'+
+        '<div class="rounded-lg bg-slate-900 text-slate-100 p-2 font-mono text-[11px] md:text-xs">'+
+          '<div class="text-slate-400 mb-1">$ '+escapeHtml(t.cmd)+'</div>'+
+          '<div id="term" class="text-emerald-300 space-y-0.5"></div>'+
+        '</div>'+
+        '<div class="rounded-lg border border-amber-200 bg-amber-50 p-2">'+
+          '<div class="text-[11px] uppercase tracking-wide text-amber-600 font-semibold">Why it matters</div>'+
+          '<p class="text-xs text-amber-800 mt-0.5">'+t.why+'</p>'+
+        '</div>'+
+      '</div>'+
+    '</div>';
+  // reveal the output line by line so it reads like a run
+  var term = document.getElementById('term');
+  var i = 0;
+  (function step(){
+    if(i >= t.out.length) return;
+    var d = document.createElement('div');
+    d.className = 'whitespace-pre fade';
+    d.textContent = t.out[i];
+    term.appendChild(d);
+    i++;
+    setTimeout(step, 110);
+  })();
+}
+
+window.selectTool = function(id){
+  current = id;
+  seen[id] = true;
+  seenLabel.textContent = Object.keys(seen).length + ' / ' + TOOLS.length;
+  renderTabs();
+  renderPanel();
+};
+
+function escapeHtml(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+// Start on the first tool, counted as seen.
+selectTool(TOOLS[0].id);
+</script>
+</body>
+</html>
